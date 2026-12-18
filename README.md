@@ -220,7 +220,7 @@ creates the volumes. Set it in an overlay, a directory with this
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - https://github.com/origincloudhq/csi-driver-origincloud/deploy?ref=v0.1.1
+  - https://github.com/origincloudhq/csi-driver-origincloud/deploy?ref=v0.2.0
 configMapGenerator:
   - name: origincloud-csi-controller
     namespace: kube-system
@@ -246,6 +246,120 @@ Both the controller and the node plugin use the node's network
 credentials from and the node plugin its instance and zone, answers only an
 instance's own address. Their liveness probes take ports `29652`
 (controller) and `29653` (node) on the node.
+
+### Run the controller outside the cluster
+
+A managed cluster can run the controller and its sidecars off the nodes, in
+the provider's control plane. There the controller has no instance and no
+metadata service, so it authenticates with `--credentials=federated-token-file`:
+
+1. Create a workload service account in Origin Cloud, bind
+   `roles/pvs.csi-driver` to it on the cluster's project, and add a federated
+   credential on it that trusts the cluster's service-account issuer and the
+   service account the controller pod runs as.
+2. Run the driver and the sidecars in one pod. They share the CSI socket in an
+   `emptyDir`. The driver gets the token from a projected volume with the
+   audience `https://sts.origincloudapis.eu`; each sidecar reaches the
+   cluster's API server with `--kubeconfig`. Because the pod is outside the
+   cluster, there is no in-cluster configuration to fall back to, and the
+   sidecars' leader election needs the namespace named explicitly.
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: origincloud-csi-controller
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: origincloud-csi-controller}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: origincloud-csi-controller}
+    spec:
+      containers:
+        - name: driver
+          image: ghcr.io/origincloudhq/csi-driver-origincloud:v0.2.0
+          args:
+            - --mode=controller
+            - --endpoint=unix:///csi/csi.sock
+            - --credentials=federated-token-file
+            - --federated-token-file=/var/run/origincloud/token
+            - --project=my-project
+            - --region=eu-central1
+          volumeMounts:
+            - {name: socket-dir, mountPath: /csi}
+            - {name: origincloud-token, mountPath: /var/run/origincloud, readOnly: true}
+        - name: csi-provisioner
+          image: registry.k8s.io/sig-storage/csi-provisioner:v6.4.1
+          args:
+            - --csi-address=/csi/csi.sock
+            - --kubeconfig=/etc/kubeconfig/provisioner
+            - --default-fstype=ext4
+            - --timeout=120s
+            - --leader-election
+            - --leader-election-namespace=kube-system
+          volumeMounts:
+            - {name: socket-dir, mountPath: /csi}
+            - {name: kubeconfig, mountPath: /etc/kubeconfig, readOnly: true}
+        - name: csi-attacher
+          image: registry.k8s.io/sig-storage/csi-attacher:v4.13.1
+          args:
+            - --csi-address=/csi/csi.sock
+            - --kubeconfig=/etc/kubeconfig/attacher
+            - --timeout=120s
+            - --leader-election
+            - --leader-election-namespace=kube-system
+          volumeMounts:
+            - {name: socket-dir, mountPath: /csi}
+            - {name: kubeconfig, mountPath: /etc/kubeconfig, readOnly: true}
+        - name: csi-resizer
+          image: registry.k8s.io/sig-storage/csi-resizer:v2.3.1
+          args:
+            - --csi-address=/csi/csi.sock
+            - --kubeconfig=/etc/kubeconfig/resizer
+            - --timeout=120s
+            - --leader-election
+            - --leader-election-namespace=kube-system
+          volumeMounts:
+            - {name: socket-dir, mountPath: /csi}
+            - {name: kubeconfig, mountPath: /etc/kubeconfig, readOnly: true}
+        - name: csi-snapshotter
+          image: registry.k8s.io/sig-storage/csi-snapshotter:v8.7.1
+          args:
+            - --csi-address=/csi/csi.sock
+            - --kubeconfig=/etc/kubeconfig/snapshotter
+            - --timeout=120s
+            - --leader-election
+            - --leader-election-namespace=kube-system
+          volumeMounts:
+            - {name: socket-dir, mountPath: /csi}
+            - {name: kubeconfig, mountPath: /etc/kubeconfig, readOnly: true}
+      volumes:
+        - name: socket-dir
+          emptyDir: {}
+        - name: kubeconfig
+          secret:
+            secretName: origincloud-csi-kubeconfigs
+        - name: origincloud-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: https://sts.origincloudapis.eu
+                  expirationSeconds: 3600
+                  path: token
+```
+
+The pod runs wherever the provider runs the controller, so this is not part of
+`deploy/`: its manifests are for a controller on the cluster's own nodes. The
+node plugin (`deploy/node.yaml`) runs in the cluster as before. The
+kubeconfigs are one per sidecar, each for an identity with the RBAC of
+`deploy/controller-rbac.yaml`. The sidecars' own liveness probe is left out here.
+
+**The token file is the credential.** Whoever can read the file, or create a
+token for the service account it belongs to, can act as the controller: create,
+attach and delete volumes in the project. Keep the file readable by the driver
+container only, and limit who may create tokens for that service account.
 
 ### Check the manifests
 
@@ -277,14 +391,24 @@ version.
 
 ## Credentials
 
-The driver authenticates as the service account of the instance it runs on,
-through the instance's metadata service. It reads no other credentials:
-no key file, no token in the environment, no Kubernetes secret. Give the
-instances that run the controller a service account bound to the built-in
-role `roles/pvs.csi-driver` on the cluster's project. That role allows
-exactly what the driver calls: volumes, snapshots (protecting and
-unprotecting them too), and attaching to and detaching from instances.
-The node plugin calls no API and needs no service account.
+The controller takes its Origin Cloud credential from one source, picked with
+`--credentials`. It reads no other: no key file, no token in the environment
+beyond the one named, no Kubernetes secret, and it impersonates no account.
+
+- `metadata` (the default): the service account of the instance it runs on,
+  through the instance's metadata service. Give the instances that run the
+  controller a service account bound to the built-in role
+  `roles/pvs.csi-driver` on the cluster's project. That role allows exactly
+  what the driver calls: volumes, snapshots (protecting and unprotecting them
+  too), and attaching to and detaching from instances.
+- `federated-token-file`: a workload service account's access tokens,
+  exchanged at the security token service for the Kubernetes service-account
+  token in `--federated-token-file`. For a controller outside the cluster
+  (see [below](#run-the-controller-outside-the-cluster)). It makes no
+  metadata-service call, and never falls back to one.
+
+The node plugin calls no API and needs no service account. It refuses
+`--credentials` and `--federated-token-file`.
 
 ## Flags
 
@@ -295,6 +419,8 @@ The node plugin calls no API and needs no service account.
 | `--project` | `$ORIGINCLOUD_PROJECT` | Controller: the project to create volumes in |
 | `--region` | `$ORIGINCLOUD_REGION` | Controller: the region whose API to call |
 | `--default-zone` | | Controller: the zone for a volume whose request names none |
+| `--credentials` | `metadata` | Controller: where the credential comes from, `metadata` or `federated-token-file`. The node plugin refuses it |
+| `--federated-token-file` | `$ORIGINCLOUD_OIDC_TOKEN_FILE` | Controller, with `--credentials=federated-token-file`: the file holding the service-account token. It is read again at every exchange, so a rotated token is picked up. The node plugin refuses it |
 | `--version` | | Print the version and exit |
 
 ## Development
