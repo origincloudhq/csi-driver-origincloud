@@ -19,7 +19,6 @@ import (
 	"github.com/origincloudhq/csi-driver-origincloud/internal/driver"
 	"github.com/origincloudhq/csi-driver-origincloud/internal/metadata"
 	"github.com/origincloudhq/csi-driver-origincloud/internal/mount"
-	"go.origincloud.eu/sdk/core"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -39,6 +38,8 @@ func run() error {
 		project     = flag.String("project", os.Getenv("ORIGINCLOUD_PROJECT"), "controller: the project to create volumes in (default $ORIGINCLOUD_PROJECT)")
 		region      = flag.String("region", os.Getenv("ORIGINCLOUD_REGION"), "controller: the region whose API to call (default $ORIGINCLOUD_REGION)")
 		defaultZone = flag.String("default-zone", "", "controller: the zone to create a volume in when the CO names none")
+		credentials = flag.String("credentials", credentialsMetadata, "controller: where the credential comes from: "+credentialsMetadata+" (the instance's service account) or "+credentialsFederatedTokenFile+" (a service-account token file, for a controller outside the cluster)")
+		tokenFile   = flag.String("federated-token-file", os.Getenv("ORIGINCLOUD_OIDC_TOKEN_FILE"), "controller: with --credentials="+credentialsFederatedTokenFile+", the file holding the service-account token (default $ORIGINCLOUD_OIDC_TOKEN_FILE)")
 		showVersion = flag.Bool("version", false, "print the version and exit")
 	)
 	flag.Parse()
@@ -46,6 +47,9 @@ func run() error {
 		fmt.Println(version)
 		return nil
 	}
+
+	set := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { set[f.Name] = true })
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -55,7 +59,12 @@ func run() error {
 	}
 	switch *mode {
 	case "controller":
-		client, err := newClient(ctx, *region)
+		client, err := newClient(ctx, clientConfig{
+			source:    *credentials,
+			tokenFile: *tokenFile,
+			project:   *project,
+			region:    *region,
+		})
 		if err != nil {
 			return err
 		}
@@ -70,6 +79,9 @@ func run() error {
 	case "node":
 		// The node plugin calls no API: it reads its instance from the
 		// metadata service, and the controller attaches the volumes.
+		if err := refuseControllerFlags(set); err != nil {
+			return err
+		}
 		var err error
 		if srv, err = driver.NewNode(driver.NodeConfig{
 			Version:  version,
@@ -89,25 +101,4 @@ func run() error {
 	}
 	slog.Info("serving", "driver", driver.Name, "version", version, "mode", *mode, "endpoint", *endpoint)
 	return srv.Serve(ctx, l)
-}
-
-// newClient returns an API client that authenticates as the service
-// account of the instance the driver runs on, through the instance's
-// metadata service. It takes no other credentials: no static key, token
-// or file is read, whatever the environment holds, and no service account
-// is impersonated.
-func newClient(ctx context.Context, region string) (*core.Client, error) {
-	credentials := core.InstanceMetadata()
-	if endpoint := os.Getenv("ORIGINCLOUD_METADATA_ENDPOINT"); endpoint != "" {
-		credentials.Endpoint = endpoint
-	}
-	opts := []core.Option{
-		core.WithCredentials(credentials),
-		core.WithImpersonateServiceAccount(""),
-		core.WithUserAgent("origincloud-csi-driver/" + version),
-	}
-	if region != "" {
-		opts = append(opts, core.WithRegion(region))
-	}
-	return core.NewClient(ctx, opts...)
 }
