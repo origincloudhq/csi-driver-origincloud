@@ -58,7 +58,7 @@ func TestNodeRefusesControllerFlags(t *testing.T) {
 // no account.
 func TestFederatedTokenFileMakesNoMetadataCall(t *testing.T) {
 	var metadataCalls atomic.Int32
-	metadata := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	metadata := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		metadataCalls.Add(1)
 		http.Error(w, "no metadata service here", http.StatusInternalServerError)
 	}))
