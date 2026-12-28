@@ -41,6 +41,12 @@ plugin on every node.
   tag, which a retry finds. The create request's `request_id` is derived from
   the name, so a retry whose first attempt reached the API doesn't create a
   second volume.
+- **Cluster tag**: with `--cluster-name`, the volumes and snapshots the driver
+  creates carry it in their `csi.origincloud.eu/cluster` tag, so that what a
+  deleted cluster left behind can be told apart from another cluster's in the
+  same project. The tag is set at creation and never changed: what existed
+  before the flag was set stays untagged, and a new name doesn't retag
+  anything.
 - **DeleteVolume** deletes the volume. A volume that doesn't exist is deleted
   already. A volume that is still attached is refused with `FAILED_PRECONDITION`.
 - **ControllerPublishVolume** attaches the volume to the node's instance. Its
@@ -220,7 +226,7 @@ creates the volumes. Set it in an overlay, a directory with this
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - https://github.com/origincloudhq/csi-driver-origincloud/deploy?ref=v0.2.0
+  - https://github.com/origincloudhq/csi-driver-origincloud/deploy?ref=v0.3.0
 configMapGenerator:
   - name: origincloud-csi-controller
     namespace: kube-system
@@ -229,6 +235,9 @@ configMapGenerator:
       - ORIGINCLOUD_PROJECT=my-project
       # Optional: the region whose API to call. Empty, the regionless one.
       # - ORIGINCLOUD_REGION=eu-central1
+      # Optional: tags the volumes and snapshots the driver creates with the
+      # cluster's name (csi.origincloud.eu/cluster).
+      # - ORIGINCLOUD_CLUSTER_NAME=my-cluster
 ```
 
 ```sh
@@ -279,7 +288,7 @@ spec:
     spec:
       containers:
         - name: driver
-          image: ghcr.io/origincloudhq/csi-driver-origincloud:v0.2.0
+          image: ghcr.io/origincloudhq/csi-driver-origincloud:v0.3.0
           args:
             - --mode=controller
             - --endpoint=unix:///csi/csi.sock
@@ -287,6 +296,7 @@ spec:
             - --federated-token-file=/var/run/origincloud/token
             - --project=my-project
             - --region=eu-central1
+            - --cluster-name=my-cluster
           volumeMounts:
             - {name: socket-dir, mountPath: /csi}
             - {name: origincloud-token, mountPath: /var/run/origincloud, readOnly: true}
@@ -419,6 +429,7 @@ The node plugin calls no API and needs no service account. It refuses
 | `--project` | `$ORIGINCLOUD_PROJECT` | Controller: the project to create volumes in |
 | `--region` | `$ORIGINCLOUD_REGION` | Controller: the region whose API to call |
 | `--default-zone` | | Controller: the zone for a volume whose request names none |
+| `--cluster-name` | `$ORIGINCLOUD_CLUSTER_NAME` | Controller, optional: the cluster's name, which tags the volumes and snapshots created (`csi.origincloud.eu/cluster`). 1–256 characters, no control characters, no leading or trailing spaces |
 | `--credentials` | `metadata` | Controller: where the credential comes from, `metadata` or `federated-token-file`. The node plugin refuses it |
 | `--federated-token-file` | `$ORIGINCLOUD_OIDC_TOKEN_FILE` | Controller, with `--credentials=federated-token-file`: the file holding the service-account token. It is read again at every exchange, so a rotated token is picked up. The node plugin refuses it |
 | `--version` | | Print the version and exit |

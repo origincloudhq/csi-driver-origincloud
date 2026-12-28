@@ -54,14 +54,8 @@ func (d *Driver) CreateSnapshot(ctx context.Context, req *csi.CreateSnapshotRequ
 		if _, err := d.cfg.Cloud.Volumes.GetVolume(ctx, &pvsv1beta1.GetVolumeRequest{Name: sourceID}); err != nil {
 			return nil, apiStatus(err, "reading volume "+sourceID)
 		}
-		tags := map[string]string{
-			tagSnapshotName: name,
-			tagCreatedBy:    Name,
-			tagCreatedAt:    time.Now().UTC().Format(time.RFC3339),
-		}
-		if len(name) <= 128 {
-			tags["origin:name"] = name
-		}
+		tags := d.createTags(tagSnapshotName, name)
+		tags[tagCreatedAt] = time.Now().UTC().Format(time.RFC3339)
 		if snap, err = d.createSnapshot(ctx, parent, name, &pvsv1beta1.Snapshot{
 			SourceVolume: pvsFullName(sourceID),
 			Tags:         tags,

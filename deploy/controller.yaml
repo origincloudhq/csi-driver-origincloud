@@ -42,11 +42,11 @@ spec:
           type: RuntimeDefault
       containers:
         - name: driver
-          image: ghcr.io/origincloudhq/csi-driver-origincloud:v0.2.0
+          image: ghcr.io/origincloudhq/csi-driver-origincloud:v0.3.0
           args:
             - --mode=controller
             - --endpoint=unix:///csi/csi.sock
-          # ORIGINCLOUD_PROJECT and ORIGINCLOUD_REGION; no credential.
+          # ORIGINCLOUD_PROJECT, _REGION and _CLUSTER_NAME; no credential.
           envFrom:
             - configMapRef:
                 name: origincloud-csi-controller
