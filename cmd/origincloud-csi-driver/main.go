@@ -38,6 +38,7 @@ func run() error {
 		project     = flag.String("project", os.Getenv("ORIGINCLOUD_PROJECT"), "controller: the project to create volumes in (default $ORIGINCLOUD_PROJECT)")
 		region      = flag.String("region", os.Getenv("ORIGINCLOUD_REGION"), "controller: the region whose API to call (default $ORIGINCLOUD_REGION)")
 		defaultZone = flag.String("default-zone", "", "controller: the zone to create a volume in when the CO names none")
+		clusterName = flag.String("cluster-name", os.Getenv("ORIGINCLOUD_CLUSTER_NAME"), "controller: the cluster's name, which tags the volumes and snapshots created (default $ORIGINCLOUD_CLUSTER_NAME)")
 		credentials = flag.String("credentials", credentialsMetadata, "controller: where the credential comes from: "+credentialsMetadata+" (the instance's service account) or "+credentialsFederatedTokenFile+" (a service-account token file, for a controller outside the cluster)")
 		tokenFile   = flag.String("federated-token-file", os.Getenv("ORIGINCLOUD_OIDC_TOKEN_FILE"), "controller: with --credentials="+credentialsFederatedTokenFile+", the file holding the service-account token (default $ORIGINCLOUD_OIDC_TOKEN_FILE)")
 		showVersion = flag.Bool("version", false, "print the version and exit")
@@ -73,6 +74,7 @@ func run() error {
 			Cloud:       cloud.New(client),
 			Project:     *project,
 			DefaultZone: *defaultZone,
+			ClusterName: *clusterName,
 		}); err != nil {
 			return err
 		}

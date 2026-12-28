@@ -21,12 +21,14 @@ resources:
 # The controller's settings. Only the project is required: the one the
 # cluster's instances run in, where the driver creates volumes. Set it in an
 # overlay (see README) rather than here. The region is optional: empty, the
-# API's regionless endpoint is used.
+# API's regionless endpoint is used. The cluster name is optional too: set, it
+# tags the volumes and snapshots the driver creates.
 configMapGenerator:
   - name: origincloud-csi-controller
     literals:
       - ORIGINCLOUD_PROJECT=
       - ORIGINCLOUD_REGION=
+      - ORIGINCLOUD_CLUSTER_NAME=
 
 labels:
   - pairs:

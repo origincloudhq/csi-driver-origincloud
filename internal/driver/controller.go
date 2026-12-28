@@ -111,15 +111,11 @@ func (d *Driver) CreateVolume(ctx context.Context, req *csi.CreateVolumeRequest)
 			return nil, status.Errorf(codes.AlreadyExists, "volume %q exists as %s from snapshot %q, not from %q", name, vol.GetName(), vol.GetSourceSnapshot(), sourceName)
 		}
 	} else {
-		tags := map[string]string{tagVolumeName: name, tagCreatedBy: Name}
-		if len(name) <= 128 {
-			tags["origin:name"] = name
-		}
 		if vol, err = d.createVolume(ctx, parent, name, &pvsv1beta1.Volume{
 			SizeGib:        sizeGiB,
 			StorageClass:   storageClass,
 			SourceSnapshot: sourceName,
-			Tags:           tags,
+			Tags:           d.createTags(tagVolumeName, name),
 		}); err != nil {
 			return nil, err
 		}
