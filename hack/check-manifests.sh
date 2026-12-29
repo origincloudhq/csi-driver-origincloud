@@ -5,6 +5,7 @@
 #   schemas of each version in KUBERNETES_VERSIONS, and the VolumeSnapshotClass
 #   against the snapshot CRD's schema;
 # - hack/check_no_credentials.py fails on a Secret or a credential;
+# - hack/check_mounts.py fails on a Bidirectional mount of the host's /dev;
 # - every image is pinned to a version tag.
 #
 # Needs kubectl (or kustomize), kubeconform and python3 with PyYAML.
@@ -47,6 +48,7 @@ for version in ${KUBERNETES_VERSIONS}; do
 done
 
 python3 hack/check_no_credentials.py "${rendered}"
+python3 hack/check_mounts.py "${rendered}"
 
 unpinned="$(grep -E '^\s+image:' "${rendered}" | grep -vE ':v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || true)"
 if [[ -n "${unpinned}" ]]; then

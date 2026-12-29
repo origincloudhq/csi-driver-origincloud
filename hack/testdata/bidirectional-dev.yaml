@@ -1,0 +1,48 @@
+# Manifests that hack/check_mounts.py must refuse, one way per container. CI
+# runs the check on this file and expects it to fail with every one of them
+# reported. The last container's mounts are allowed.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: a-daemonset
+spec:
+  selector:
+    matchLabels: {app: a}
+  template:
+    metadata:
+      labels: {app: a}
+    spec:
+      initContainers:
+        - name: the-host-dev
+          image: example.invalid/a:v1.0.0
+          volumeMounts:
+            - {name: dev, mountPath: /host-dev, mountPropagation: Bidirectional}
+      containers:
+        - name: at-dev
+          image: example.invalid/a:v1.0.0
+          volumeMounts:
+            - {name: empty, mountPath: /dev/, mountPropagation: Bidirectional}
+        - name: under-dev
+          image: example.invalid/a:v1.0.0
+          volumeMounts:
+            - {name: disks, mountPath: /disks, mountPropagation: Bidirectional}
+        - name: the-host-root
+          image: example.invalid/a:v1.0.0
+          volumeMounts:
+            - {name: root, mountPath: /host, mountPropagation: Bidirectional}
+        - name: allowed
+          image: example.invalid/a:v1.0.0
+          volumeMounts:
+            - {name: dev, mountPath: /dev, mountPropagation: HostToContainer}
+            - {name: kubelet, mountPath: /var/lib/kubelet, mountPropagation: Bidirectional}
+      volumes:
+        - name: dev
+          hostPath: {path: /dev}
+        - name: disks
+          hostPath: {path: /dev/disk}
+        - name: root
+          hostPath: {path: /}
+        - name: kubelet
+          hostPath: {path: /var/lib/kubelet}
+        - name: empty
+          emptyDir: {}

@@ -1,0 +1,45 @@
+# Runs the node plugin on a kind cluster, on every pull request and every push
+# to main: its driver container starts again each time its pod is replaced,
+# and on a node where v0.3.0 left its dead mount (hack/e2e-node-restart.sh).
+name: E2E
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  KIND_VERSION: v0.33.0
+  KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+
+jobs:
+  node-restart:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: 'actions/checkout@v4'
+        with:
+          # The upgrade test applies the manifests of an earlier tag.
+          fetch-depth: 0
+
+      - name: kind
+        run: |
+          curl -fsSLo kind \
+            "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
+          echo "${KIND_SHA256}  kind" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/bin"
+          install -m 0755 kind "${RUNNER_TEMP}/bin/kind"
+          rm kind
+          echo "${RUNNER_TEMP}/bin" >> "${GITHUB_PATH}"
+
+      - name: Replace the node plugin's pod
+        run: hack/e2e-node-restart.sh
