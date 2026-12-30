@@ -44,7 +44,7 @@ spec:
         - operator: Exists
       containers:
         - name: driver
-          image: ghcr.io/origincloudhq/csi-driver-origincloud:v0.3.0
+          image: ghcr.io/origincloudhq/csi-driver-origincloud:v0.3.1
           args:
             - --mode=node
             - --endpoint=unix:///csi/csi.sock
@@ -61,7 +61,8 @@ spec:
             timeoutSeconds: 3
             failureThreshold: 5
           # Formatting and mounting disks takes a privileged container, and
-          # the mounts must reach the host (Bidirectional).
+          # the volume mounts must reach the host: /var/lib/kubelet, and
+          # only it, is Bidirectional.
           securityContext:
             privileged: true
             readOnlyRootFilesystem: true
@@ -71,9 +72,14 @@ spec:
               mountPropagation: Bidirectional
             - name: plugin-dir
               mountPath: /csi
+            # The disks' device nodes. Never Bidirectional: what is mounted
+            # under the container's /dev would reach the host and stay there.
             - name: device-dir
               mountPath: /dev
-              mountPropagation: Bidirectional
+              mountPropagation: HostToContainer
+          # Not the default, /dev/termination-log: v0.3.0 and earlier left
+          # a dead mount there on the host, which nothing can be mounted over.
+          terminationMessagePath: /tmp/termination-log
           resources:
             requests:
               cpu: 10m

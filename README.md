@@ -226,7 +226,7 @@ creates the volumes. Set it in an overlay, a directory with this
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - https://github.com/origincloudhq/csi-driver-origincloud/deploy?ref=v0.3.0
+  - https://github.com/origincloudhq/csi-driver-origincloud/deploy?ref=v0.3.1
 configMapGenerator:
   - name: origincloud-csi-controller
     namespace: kube-system
@@ -255,6 +255,23 @@ Both the controller and the node plugin use the node's network
 credentials from and the node plugin its instance and zone, answers only an
 instance's own address. Their liveness probes take ports `29652`
 (controller) and `29653` (node) on the node.
+
+### Updating from v0.3.0 or earlier
+
+With v0.3.0 or earlier, replacing the node plugin's pod (an update, a deleted
+pod) can leave its `driver` container unable to start:
+
+```
+error mounting ".../containers/driver/<id>" to rootfs at "/dev/termination-log": ... no such file or directory
+```
+
+No pod with a volume can then start on that node. Update to v0.3.1: it fixes
+this, including on nodes already affected, with no step on the node.
+
+Until you update, run `umount /dev/termination-log` on each affected node, in
+the host's mount namespace, until it says that nothing is mounted there. The
+driver starts on its next attempt. A later replacement of its pod can fail
+again.
 
 ### Run the controller outside the cluster
 
@@ -288,7 +305,7 @@ spec:
     spec:
       containers:
         - name: driver
-          image: ghcr.io/origincloudhq/csi-driver-origincloud:v0.3.0
+          image: ghcr.io/origincloudhq/csi-driver-origincloud:v0.3.1
           args:
             - --mode=controller
             - --endpoint=unix:///csi/csi.sock
@@ -381,7 +398,17 @@ renders `deploy/` and checks it as the `Manifests` workflow does: every
 object against the Kubernetes and snapshot CRD schemas with
 [kubeconform](https://github.com/yannh/kubeconform), no `Secret` and no
 credential in any object (`hack/check_no_credentials.py`), and every image
-pinned. It needs `kubectl`, `kubeconform` and Python with PyYAML.
+pinned. It also fails if a container mounts the host's `/dev` with
+`Bidirectional` propagation (`hack/check_mounts.py`). It needs `kubectl`,
+`kubeconform` and Python with PyYAML.
+
+```sh
+hack/e2e-node-restart.sh
+```
+
+runs as the `E2E` workflow does: on a throwaway [kind](https://kind.sigs.k8s.io)
+cluster, it replaces the node plugin's pod and updates it from the v0.3.0
+manifests. It needs `docker`, `kind`, `jq` and the git tag `v0.3.0`.
 
 ## Image
 

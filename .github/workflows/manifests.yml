@@ -1,7 +1,8 @@
 # Checks the install manifests in deploy/ on every pull request and every
 # push to main: they render with kustomize, every object is valid against
 # the Kubernetes and snapshot CRD schemas (kubeconform), no object is a
-# Secret or carries a credential, and every image is pinned.
+# Secret or carries a credential, no container mounts the host's /dev with
+# Bidirectional propagation, and every image is pinned.
 name: Manifests
 
 on:
@@ -49,6 +50,15 @@ jobs:
           cat report.txt
           # One report per way a credential can get in (7), and the total.
           test "$(grep -c '' report.txt)" -eq 8
+
+      - name: The mount check refuses Bidirectional mounts of /dev
+        run: |
+          if python3 hack/check_mounts.py hack/testdata/bidirectional-dev.yaml 2>report.txt; then
+            echo "the check passed manifests that mount /dev with Bidirectional"; exit 1
+          fi
+          cat report.txt
+          # One report per refused container (4), and the total.
+          test "$(grep -c '' report.txt)" -eq 5
 
       - name: Render and check deploy/
         run: hack/check-manifests.sh
